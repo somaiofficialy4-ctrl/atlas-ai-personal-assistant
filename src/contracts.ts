@@ -1,3 +1,4 @@
+import { action } from "./actions";
 import { z } from "zod";
 import { names } from "./names";
 const provider = z.enum(names),
@@ -35,6 +36,7 @@ export const query = z.strictObject({
 });
 export type Query = z.infer<typeof query>;
 export const command = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("work"), action }),
   z.strictObject({ op: z.literal("read"), query }),
   z.strictObject({ op: z.literal("configure"), value: config }),
   z.strictObject({ op: z.literal("profile"), value: profile }),
@@ -77,4 +79,4 @@ export function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Notice(message);
 }
 export const secret =
-  /(?:sk-|gsk_|AIza|ghp_|github_pat_|Bearer\s+)[\w-]{10,}|(?:password|api[_ -]?key|secret|token)\s*[:=]\s*\S+|-----BEGIN .*PRIVATE KEY/i;
+  /(?:sk-|gsk_|AIza|ghp_|github_pat_|Bearer\s+)[\w-]{10,}|(?:password|api[_ -]?key|secret|token)\s*[:=]\s*\S+|(?:client_secret|access_token|refresh_token|private_key)["\x27]?\s*[:=]|-----BEGIN .*PRIVATE KEY/i;

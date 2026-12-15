@@ -48,3 +48,7 @@ Remaining verification:
 - Dedicated shutdown and retry crash-recovery tests.
 - Live provider billing and secure keyring validation.
 - Voice recording race-condition testing.
+
+Batch 02 started from 0833812. See [ongoing verification](BATCH-02-PROGRESS.md) for upgrade and regression results.
+
+Batch 02 regression review · 2026-12-15. Retried responses now replace the original only after success without a temporary message. Added stale recording and synthesis guards and shutdown cancellation. All 39 tests and desktop smoke passed. Real microphone races and hardware checks remain open.

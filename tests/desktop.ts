@@ -26,10 +26,18 @@ if((await window.assistant.call({op:'key'})).ok)throw Error('key')
 await call({op:'remember',id:null,body:'Mock memory',approved:true,kind:'Fact'})
 const snapshot=await call({op:'read',query})
 if(!snapshot.messages[1].content.includes('Synthetic reply')||snapshot.memories.length!==1)return false
-for(const name of ['Chat','History','Memory','Voice','Profile','Settings','API Usage','System Health','Dashboard']){
+const work=action=>call({op:"work",action})
+await work({kind:"save",id:null,title:"Smoke task",project:"Test",priority:"High",due:1,remind:null})
+if((await window.assistant.call({op:"work",action:{kind:"remove",id:1}})).ok)return false
+if((await window.assistant.call({op:"work",action:{kind:"tick",now:1}})).ok)return false
+if(!(await work({kind:"agent",agent:"Productivity",goal:"check deadlines",url:"",ai:false})).includes("Smoke task"))return false
+await work({kind:"schedule",id:null,next:1,days:7,topic:"Report",goal:"Weekly",url:""})
+if((await work({kind:"list",search:"",offset:0})).schedules.length!==1)return false
+for(const name of ['Chat','History','Memory','Voice','Profile','Settings','API Usage','System Health',"Tasks","Google","Agents","Library","Tools","Schedules",'Dashboard']){
 const b=[...document.querySelectorAll('aside button')].find(n=>n.innerText===name)
 b.click();await wait()
 if(document.querySelector('header h1')?.innerText!==name)throw Error(name)
+if(name==="Tasks"&&!document.body.innerText.includes("Smoke task"))return false
 }
 document.querySelector('.wide').click();await wait()
 return document.body.innerText.includes('Synthetic reply')

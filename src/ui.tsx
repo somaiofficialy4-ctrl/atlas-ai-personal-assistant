@@ -1,3 +1,4 @@
+import { Workspace } from "./Workspace";
 import { useState, useRef, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import type { State } from "./bridge";
@@ -9,6 +10,12 @@ import "./ui.css";
 const Markdown = lazy(() => import("react-markdown"));
 const screens = [
   "Dashboard",
+  "Tasks",
+  "Google",
+  "Library",
+  "Agents",
+  "Tools",
+  "Schedules",
   "Chat",
   "History",
   "Memory",
@@ -194,11 +201,30 @@ function App() {
       <main>
         <header>
           <h1>{screen}</h1>
+          <button
+            onClick={() => {
+              void window.assistant.call({
+                op: "work",
+                action: { kind: "halt" },
+              });
+              void window.assistant.call({ op: "stop" });
+            }}
+          >
+            Stop all
+          </button>
           <button disabled={busy} onClick={() => go("Settings")}>
             {c.provider} · {c.model || "Configure model"} ↗
           </button>
         </header>
         {error && <div role="status">{error}</div>}
+        {[
+          "Tasks",
+          "Google",
+          "Library",
+          "Agents",
+          "Tools",
+          "Schedules",
+        ].includes(screen) && <Workspace key={screen} screen={screen} />}
         {screen === "Dashboard" && (
           <>
             <section className="hero">
@@ -230,6 +256,9 @@ function App() {
                 </button>
               ))}
             </div>
+            <button onClick={() => go("Tasks")}>
+              {s.productivity.open} open tasks · {s.productivity.late} overdue
+            </button>
             <h2>Recent conversations</h2>
             {!s.chats.length && (
               <p>Your saved conversations will appear here.</p>

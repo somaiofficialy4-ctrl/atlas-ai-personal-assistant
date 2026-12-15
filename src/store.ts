@@ -11,6 +11,12 @@ CREATE INDEX thread ON messages(chat,id);
 CREATE TABLE memories(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,body TEXT,source TEXT,chat INTEGER REFERENCES chats ON DELETE CASCADE,created INTEGER,updated INTEGER);
 CREATE TABLE usage(id INTEGER PRIMARY KEY,provider TEXT,model TEXT,started INTEGER,status TEXT,tokens INTEGER,cool INTEGER DEFAULT 0);
 CREATE INDEX recent ON usage(provider,started);`,
+  `CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,project TEXT,priority TEXT,due INTEGER,remind INTEGER,done INTEGER DEFAULT 0,notified INTEGER DEFAULT 0);
+CREATE INDEX alerts ON tasks(done,notified,remind);
+CREATE TABLE completions(id INTEGER PRIMARY KEY,task INTEGER REFERENCES tasks ON DELETE CASCADE,at INTEGER,done INTEGER);`,
+  `CREATE TABLE runs(id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT,goal TEXT,started INTEGER,status TEXT,progress TEXT,result TEXT DEFAULT '',schedule INTEGER);`,
+  `CREATE TABLE schedules(id INTEGER PRIMARY KEY AUTOINCREMENT,topic TEXT,goal TEXT,url TEXT,days INTEGER,next INTEGER,paused INTEGER DEFAULT 0);CREATE INDEX pending ON schedules(paused,next);`,
+  `CREATE TABLE projects(name TEXT PRIMARY KEY NOT NULL);INSERT INTO projects SELECT DISTINCT project FROM tasks WHERE project<>'';CREATE INDEX task_projects ON tasks(project,done);`,
 ];
 export function transaction<T>(db: DatabaseSync, f: () => T) {
   db.exec("BEGIN IMMEDIATE");
@@ -59,6 +65,7 @@ export class Store {
     );
     migrate(this.db);
     transaction(this.db, () => {
+      this.run("UPDATE runs SET status='Interrupted' WHERE status='Running'");
       for (const table of ["usage", "messages"])
         this.run(
           "UPDATE " +

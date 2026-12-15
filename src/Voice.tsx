@@ -21,18 +21,24 @@ export function Voice({
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
+  const generation = useRef(0),
+    released = useRef(true);
   const recorder = useRef<MediaRecorder | null>(null),
     player = useRef<HTMLAudioElement>(null),
     live = useRef(true);
   useEffect(
     () => () => {
       live.current = false;
+      generation.current++;
       recorder.current?.stream.getTracks().forEach((t) => t.stop());
     },
     [],
   );
   useEffect(() => () => URL.revokeObjectURL(audio), [audio]);
   async function prepare() {
+    if (opening || ready) return;
+    generation.current++;
+    recorder.current = null;
     setOpening(true);
     setPcm(undefined);
     setAudio("");
@@ -51,7 +57,7 @@ export function Voice({
         r.ondataavailable = (e) => parts.push(e.data);
         r.onstop = async () => {
           r.stream.getTracks().forEach((t) => t.stop());
-          if (!live.current) return;
+          if (!live.current || recorder.current !== r) return;
           setReady(false);
           setRecording(false);
           setPcm(undefined);
@@ -70,13 +76,16 @@ export function Voice({
             if (live.current && recorder.current === r)
               setPcm(new Uint8Array(samples.buffer));
           } catch {
-            setError("Recording too short or unsupported. Try again.");
+            if (live.current && recorder.current === r)
+              setError("Recording too short or unsupported. Try again.");
           }
         };
         r.stream.getAudioTracks().forEach((t) => (t.enabled = false));
+        released.current = false;
         setReady(true);
         setTimeout(() => {
           if (recorder.current === r) {
+            released.current = true;
             if (r.state === "recording") r.stop();
             else {
               r.stream.getTracks().forEach((t) => t.stop());
@@ -99,17 +108,33 @@ export function Voice({
   }
   function begin() {
     const r = recorder.current;
-    if (r?.state === "inactive") {
+    if (
+      ready &&
+      !released.current &&
+      r?.state === "inactive" &&
+      r.stream.active
+    ) {
       setPcm(undefined);
       setAudio("");
       setError("");
       r.stream.getAudioTracks().forEach((t) => (t.enabled = true));
-      r.start();
+      try {
+        r.start();
+      } catch {
+        released.current = true;
+        r.stream.getTracks().forEach((t) => t.stop());
+        setReady(false);
+        setError("Recording failed");
+        return;
+      }
       setRecording(true);
     }
   }
   function stop() {
-    if (recorder.current?.state === "recording") recorder.current.stop();
+    if (recorder.current?.state === "recording") {
+      released.current = true;
+      recorder.current.stop();
+    }
   }
   return (
     <>
@@ -177,6 +202,8 @@ export function Voice({
           <button
             onClick={() => {
               recorder.current?.stream.getTracks().forEach((t) => t.stop());
+              released.current = true;
+              recorder.current = null;
               setReady(false);
             }}
           >
@@ -187,11 +214,17 @@ export function Voice({
           disabled={!v.recognition || !pcm || recording || opening || ready}
           onClick={async () => {
             if (pcm) {
+              const token = ++generation.current;
               const t = await call({
                 op: "listen",
                 audio: new Uint8Array(pcm),
               });
-              if (typeof t === "string") setText(t);
+              if (
+                live.current &&
+                generation.current === token &&
+                typeof t === "string"
+              )
+                setText(t);
             }
           }}
         >
@@ -206,8 +239,13 @@ export function Voice({
         <button
           disabled={!text.trim() || !v.synthesis || text.length > 1500}
           onClick={async () => {
+            const token = ++generation.current;
             const wav = await call({ op: "speak", text });
-            if (live.current && wav instanceof Uint8Array)
+            if (
+              token === generation.current &&
+              live.current &&
+              wav instanceof Uint8Array
+            )
               setAudio(
                 URL.createObjectURL(
                   new Blob([new Uint8Array(wav)], { type: "audio/wav" }),
@@ -233,6 +271,8 @@ export function Voice({
             </button>
             <button
               onClick={() => {
+                generation.current++;
+                recorder.current = null;
                 setAudio("");
                 setPcm(undefined);
               }}

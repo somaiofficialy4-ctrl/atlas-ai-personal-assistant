@@ -55,7 +55,10 @@ test("fresh migration, repeat, rollback, reject downgrade", () => {
     migrate(db, [...migrations, "CREATE TABLE partial(k); INVALID SQL"]),
   );
   assert.throws(() => db.prepare("SELECT * FROM partial"));
-  assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+  assert.equal(
+    db.prepare("PRAGMA user_version").get()?.user_version,
+    migrations.length,
+  );
   assert.throws(() => migrate(db, []));
   db.close();
 });
@@ -382,14 +385,11 @@ test("discovery and generation share request limits", async () => {
 test("retry preserves original response on failure or cancellation", async () => {
   let mode = "success";
   const core = fixture(async (_, opts) => {
-    if (mode === "failure")
-      return new Response("failure", { status: 500 });
+    if (mode === "failure") return new Response("failure", { status: 500 });
 
     if (mode === "cancel")
       return new Promise<Response>((_, reject) => {
-        opts?.signal?.addEventListener(
-          "abort", () => reject(Error("aborted")),
-        );
+        opts?.signal?.addEventListener("abort", () => reject(Error("aborted")));
       });
 
     return new Response(
@@ -418,9 +418,11 @@ test("successful retry replaces response without duplicates", async () => {
   const core = fixture(async () => {
     calls++;
     return new Response(
-      'data: ' + JSON.stringify({
-        choices: [{ delta: { content: "Reply " + calls } }],
-      }) + '\ndata: [DONE]\n',
+      "data: " +
+        JSON.stringify({
+          choices: [{ delta: { content: "Reply " + calls } }],
+        }) +
+        "\ndata: [DONE]\n",
     );
   });
 
@@ -457,4 +459,21 @@ test("unverified discovery never calls transport", async () => {
 
   assert.equal(calls, 0);
   assert.equal(core.store.snapshot(query).usage.length, 0);
+});
+test("crash snapshot during retry contains only the original exchange", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "retry-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const core = fixture();
+  await core.execute(send);
+  const original = core.store.messages(1);
+  core.store.run("UPDATE usage SET started=0");
+  const pending = core.execute({ ...send, retry: true });
+  const path = join(dir, "snapshot.sqlite");
+  core.store.run("VACUUM INTO ?", path);
+  await pending;
+  const reopened = new Store(path);
+  assert.deepEqual(reopened.messages(1), original);
+  assert.equal(reopened.snapshot(query).usage[0].status, "Interrupted");
+  reopened.db.close();
+  core.store.db.close();
 });

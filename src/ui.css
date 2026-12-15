@@ -239,3 +239,19 @@ div[role="status"] + .chat {
     font-size: 22px;
   }
 }
+aside button {
+  flex-shrink: 0;
+  padding-block: 7px;
+}
+header {
+  flex-wrap: wrap;
+}
+pre {
+  max-height: 390px;
+  overflow-wrap: anywhere;
+}
+p[role="status"] {
+  background: #ffe5b8;
+  padding: 12px;
+  border-radius: 8px;
+}
