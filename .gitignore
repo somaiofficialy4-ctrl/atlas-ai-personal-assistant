@@ -22,3 +22,6 @@ recordings/
 .cache/
 .venv/
 __pycache__/
+*.atlas
+.atlas-*.partial
+client_secret*.json

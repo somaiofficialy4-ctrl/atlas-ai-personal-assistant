@@ -1,3 +1,4 @@
+import { regions } from "./region";
 import { allowed } from "./tools";
 import { z } from "zod";
 export const line = (n: number) =>
@@ -33,31 +34,8 @@ const google = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("events"), ...event }),
   z.strictObject({ operation: z.literal("update"), id: remoteId, ...event }),
 ]);
-export const agents = [
-  "Research",
-  "Job Search",
-  "Scholarship",
-  "Email",
-  "Document",
-  "Productivity",
-  "Computer Assistance",
-] as const;
-export const plans = {
-  Research: "Read URL → extract matching passages",
-  "Job Search": "Read URL → rank job and application details",
-  Scholarship: "Read URL → rank eligibility and deadlines",
-  Email: "Search Gmail → summarize first match",
-  Document: "Choose file → extract relevant passages",
-  Productivity: "Review open tasks → prioritize deadlines",
-  "Computer Assistance": "Capture approved display → measure image contrast",
-};
-export const topics = [
-  "Report",
-  "Jobs",
-  "Scholarships",
-  "Mail",
-  "Deadlines",
-] as const;
+import { agents, topics } from "./plans";
+export { agents, topics, plans } from "./plans";
 export const schedule = z.strictObject({
   kind: z.literal("schedule"),
   id: id.nullable(),
@@ -68,6 +46,26 @@ export const schedule = z.strictObject({
   next: time.max(4102444800000),
 });
 export const action = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("report"),
+    title: line(150),
+    urls: z.array(line(500)).min(1).max(3),
+    topic: z.enum(["General", "Remote jobs", "Scholarships", "Universities"]),
+  }),
+  z.strictObject({
+    kind: z.literal("annotate"),
+    id,
+    title: line(150),
+    notes: z.string().max(8000).refine((s) => !s.includes("\0")),
+  }),
+  z.strictObject({ kind: z.enum(["deleteReport", "exportReport"]), id }),
+  z.strictObject({
+    kind: z.literal("lookup"),
+    contact: z.email().max(150),
+    language: z.enum(["en", "so"]),
+    query: line(100),
+  }),
+  z.strictObject({ kind: z.enum(["backup", "restore", "revoke"]) }),
   schedule,
   z.strictObject({
     kind: z.literal("project"),
@@ -91,6 +89,8 @@ export const action = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unregister") }),
   z.strictObject({
     kind: z.literal("agent"),
+    saveReport: z.boolean().optional(),
+    region: z.enum(regions).optional(),
     agent: z.enum(agents),
     goal: line(200),
     url: z.string().max(500),
@@ -110,13 +110,16 @@ export const action = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("connect"),
     permissions: z
-      .array(z.enum(["mail", "send", "calendar", "events"]))
+      .array(z.enum(["mail", "send", "calendar", "events", "identity"]))
       .min(1)
-      .max(4),
+      .max(5),
   }),
   z.strictObject({ kind: z.literal("disconnect") }),
   z.strictObject({
     kind: z.literal("list"),
+    area: z
+      .enum(["Tasks", "Reports", "Agents", "Tools", "Google", "Schedules"])
+      .optional(),
     search: z.string().max(120),
     offset: z.int().nonnegative(),
   }),

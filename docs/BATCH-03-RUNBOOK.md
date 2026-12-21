@@ -1,0 +1,33 @@
+# Batch 03 release runbook
+
+Use the previous [core](BATCH-01-RUNBOOK.md) and [integrations](BATCH-02-RUNBOOK.md) guides for existing operations. This guide supersedes their schema, identity, reports, capture and packaging limits where changed.
+
+## New workflows
+
+- Reports collects up to three distinct authorized public HTTPS pages. Give the report a keyword-rich title and choose a subject to add job, scholarship or university matching terms. Approve each page. Sources save together after successful retrieval. The original URL, UTC retrieval time and matching passages are stored separately from editable notes. A no-match message means no passage was found. Search, page through eight items, export saved text or Markdown, or remove a report with native confirmation.
+- Optional discovery uses [MediaWiki OpenSearch](https://www.mediawiki.org/wiki/API:Opensearch) on English or Somali Wikipedia. This is the public unauthenticated title endpoint with no model call, API key or paid fallback. Follow [Wikimedia usage guidance](https://foundation.wikimedia.org/wiki/Policy:API_usage_guidelines). Provide a public contact email for the request header. Approval shows the query and address. Atlas stores neither the contact field nor an API session. Five suggestions maximum, one request per five seconds. Copy selected URLs into Reports for separate review. No automatic crawling. Network availability and results are unverified. Manual URLs work independently.
+- Research agents can save their source to Reports. Copy a result to Library for extractive Q&A, editing or export. Chat draft copies at most 4,000 characters without sending. Check private data and instructions before confirming any transfer. Agent and schedule history pages show 20 at a time. Refresh when idle. Up to 200 entries are retained.
+- Google offers optional userinfo.email for a verified address from Google. Without it Atlas labels identity unverified. Choose minimum service access and verify the current account before any change. Search results have individual read buttons. Disconnect clears local access. Revoke remotely submits the refresh token to Google's fixed revocation endpoint after approval and disconnects on success. This may affect the entire project grant. Revoke before switching if needed. Review paused mail schedules before resuming. See [Google native OAuth](https://developers.google.com/identity/protocols/oauth2/native-app).
+- Voice uses locally detected eSpeak NG voices and user-installed Vosk models. Check [Vosk model availability](https://alphacephei.com/vosk/models) and [eSpeak language support](https://github.com/espeak-ng/espeak-ng/blob/master/docs/languages.md) before planning a language deployment. No supported installed Somali voice or STT engine was found here. No model is downloaded. Stop all invalidates pending voice work. Computer Assistance can review a whole single X11 display or one half. Capture obtains a whole reduced frame before cropping in memory. Hide private material first. Escape cancels. Only local brightness and contrast measurements can accompany the optional AI question. No OCR, vision upload or input injection.
+
+## Backup and recovery
+
+1. In Backup choose Create backup. Use a new absolute path ending in .atlas on a trusted private local Linux filesystem with hard-link support. Confirm the plaintext warning. Keep a protected second copy. Atlas publishes a synced private file without overwriting existing paths. Interrupted publication may leave a hidden .atlas-*.partial file. Treat it as sensitive and never use it for restore.
+2. The Atlas-1 logical snapshot requires schema 6. It contains a versioned SHA-256 manifest, profile and rows for conversations, messages, memories, projects, tasks, completion history, schedules, runs and findings. Maximum 16 MiB and 50,000 records. It omits keys, OAuth state, provider and MCP settings, usage and transient recordings. Known secret patterns cause rejection. Review free text independently. There is no password encryption or authenticity signature.
+3. Before restore make a separate current backup. Select Preview restore and choose a trusted file. Symlink components, traversal and unsupported data are rejected. Review the date, counts, fingerprint and restored instructions. Cancel to leave everything untouched. Approve only if replacement is intended. The same validated data is applied in one SQLite transaction. Crash or failure before commit leaves the original transaction recoverable. Restart after an interruption and check the actual history before taking further action.
+4. Device credentials, integrations and usage limits remain on that device. Imported personalization and provider verification are disabled. Schedules pause, overdue reminders are acknowledged, running records become interrupted, and nothing external is replayed. Check future reminders, profile, account and destinations. To undo a successful restore use the prior portable backup.
+
+## Debian candidate
+
+Build from the project root using pinned dependencies, Python 3.14, desktop-file-utils and dpkg-deb with zstd support. Run `npm run deb`. The builder verifies the ELF target, dependency notices, desktop entry, archive file hashes, ownership and modes. It does not install anything. Use these verification commands from the repository root.
+
+```sh
+(cd release && sha256sum -c ai-personal-assistant_0.1.0-1_amd64.deb.sha256)
+dpkg-deb --info release/ai-personal-assistant_0.1.0-1_amd64.deb
+dpkg-deb --contents release/ai-personal-assistant_0.1.0-1_amd64.deb
+apt-get -s install ./release/ai-personal-assistant_0.1.0-1_amd64.deb
+```
+
+The following commands are for a separately authorized administrator. They have not been executed as installation steps. Close Atlas first. Install or upgrade with `apt install ./release/ai-personal-assistant_0.1.0-1_amd64.deb`. For a later version substitute its filename. Launch as an ordinary user with `ai-personal-assistant`. Uninstall with `apt remove ai-personal-assistant`. The package owns files under /opt, /usr/bin and /usr/share. It never owns or removes the per-user profile.
+
+For an older schema, preserve a protected offline copy of the entire closed application data directory first. Default Linux location is the ai-personal-assistant directory under the Electron user configuration directory, commonly ~/.config. Verify any XDG override. First startup migrates forward transactionally. If existing history appears missing, stop and check the profile path. Never point an older app at a newer schema. Keep a matching pre-upgrade copy and original runtime for downgrade recovery. Real installation and upgrades still require acceptance.

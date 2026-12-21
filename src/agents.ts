@@ -1,3 +1,4 @@
+import { persist, cite } from "./reports";
 import { plans, type Action } from "./actions";
 import { check, Notice } from "./contracts";
 import { excerpts } from "./excerpts";
@@ -134,6 +135,10 @@ export function agentRun(
             : agent === "Scholarship"
               ? " scholarship funding eligibility deadline tuition"
               : "";
+        if (a.saveReport) {
+          signal.throwIfAborted();
+          persist(s, goal, [cite(p, goal + terms)]);
+        }
         source = [
           p.url,
           p.at,

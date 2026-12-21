@@ -1,7 +1,9 @@
-import { topics } from "./actions";
+import { regions, type Region } from "./region";
+import { Reports } from "./ReportPanel";
+import { topics } from "./plans";
 import type { Schedule } from "./schedules";
 import { allowed } from "./tools";
-import { agents, plans } from "./actions";
+import { agents, plans } from "./plans";
 import { excerpts } from "./excerpts";
 import { GooglePanel } from "./GooglePanel";
 import { useEffect, useState } from "react";
@@ -14,16 +16,29 @@ const local = (n: number | null) =>
         .toISOString()
         .slice(0, 16)
     : "";
-export function Workspace({ screen }: { screen: string }) {
+export function Workspace({
+  screen,
+  initial,
+  useText,
+  draftChat,
+}: {
+  screen: string;
+  initial: string;
+  useText: (text: string) => void;
+  draftChat: (text: string) => void;
+}) {
+  const [region, selectRegion] = useState<Region>("Display");
   const [project, rename] = useState<string | null>(null);
   const [plan, revise] = useState<Schedule>();
   const [agent, choose] = useState<(typeof agents)[number]>("Research"),
     [goal, intent] = useState(""),
     [ai, reason] = useState(false);
-  const [doc, write] = useState(""),
+  const [saveReport, save] = useState(false);
+  const [doc, write] = useState(initial),
     [question, ask] = useState(""),
     [url, address] = useState("");
   const [pending, busy] = useState(false);
+  const [mailIds, mail] = useState<string[]>([]);
   const [output, result] = useState("");
   const [data, set] = useState<Board>(),
     [error, warn] = useState(""),
@@ -31,20 +46,28 @@ export function Workspace({ screen }: { screen: string }) {
     [search, find] = useState(""),
     [offset, page] = useState(0);
   async function load() {
+    if (["Library", "Backup"].includes(screen)) return;
     const r = await window.assistant.call({
       op: "work",
-      action: { kind: "list", search, offset },
+      action: {
+        kind: "list",
+        search,
+        offset,
+        area: screen as Extract<Action, { kind: "list" }>["area"],
+      },
     });
     if (r.ok) set(r.value as Board);
     else warn(r.error);
   }
   useEffect(() => {
     if (screen !== "Agents" && screen !== "Schedules") return;
+    if (!pending && !data?.runs.some((r) => r.status === "Running")) return;
     const timer = setInterval(load, 2000);
     return () => clearInterval(timer);
-  }, [screen]);
+  }, [screen, pending, offset, data?.runs[0]?.status]);
   useEffect(() => {
-    void load();
+    const timer = setTimeout(load, search ? 180 : 0);
+    return () => clearTimeout(timer);
   }, [search, offset]);
   async function run(action: Action) {
     if (pending) return false;
@@ -52,8 +75,33 @@ export function Workspace({ screen }: { screen: string }) {
     try {
       warn("");
       const r = await window.assistant.call({ op: "work", action });
+      if (
+        action.kind === "google" ||
+        ["connect", "disconnect", "revoke"].includes(action.kind)
+      ) {
+        mail(
+          r.ok &&
+            action.kind === "google" &&
+            action.request.operation === "mail" &&
+            typeof r.value === "string"
+            ? r.value
+                .split("\n")
+                .map(
+                  (x) =>
+                    /^Message ID ([a-zA-Z0-9_-]{1,200})$/.exec(x)?.[1] ?? "",
+                )
+                .filter(Boolean)
+            : [],
+        );
+        result("");
+      }
       if (!r.ok) warn(r.error);
-      else if (typeof r.value === "string") {
+      else if (["connect", "disconnect", "revoke"].includes(action.kind))
+        result("");
+      else if (action.kind === "restore") {
+        window.location.reload();
+        return true;
+      } else if (typeof r.value === "string") {
         if (action.kind === "import") write(r.value);
         else result(r.value);
       }
@@ -76,8 +124,80 @@ export function Workspace({ screen }: { screen: string }) {
         <section>
           <h3>Result · treat as untrusted data</h3>
           <pre>{output}</pre>
-          <button onClick={() => result("")}>Clear</button>
+          {mailIds.map((id) => (
+            <button
+              key={id}
+              onClick={() =>
+                run({ kind: "google", request: { operation: "open", id } })
+              }
+            >
+              Read {id}
+            </button>
+          ))}
+          <button
+            onClick={() => {
+              mail([]);
+              result("");
+            }}
+          >
+            Clear
+          </button>
+          {screen !== "Library" && (
+            <button onClick={() => useText(output)}>Copy to Library</button>
+          )}
+          <button onClick={() => draftChat(output)}>
+            Chat draft · first 4,000 characters
+          </button>
         </section>
+      )}
+      {screen === "Backup" && (
+        <section>
+          <h2>Portable data</h2>
+          <p>
+            Save a private, unencrypted copy of local content. Credentials and
+            integrations stay on this device. Restore replaces local content,
+            pauses schedules and resets provider consent. Back up first.
+          </p>
+          <button onClick={() => run({ kind: "backup" })}>Create backup</button>
+          <button onClick={() => run({ kind: "restore" })}>
+            Preview restore
+          </button>
+        </section>
+      )}
+      {["Schedules", "Agents", "Reports"].includes(screen) && (
+        <>
+          <button onClick={() => load()}>Refresh</button>
+          <button
+            disabled={!offset}
+            onClick={() => page(offset - (screen === "Reports" ? 8 : 20))}
+          >
+            Previous
+          </button>
+          <button
+            disabled={
+              screen === "Reports"
+                ? data?.findings.length !== 8
+                : data?.runs.length !== 20
+            }
+            onClick={() => page(offset + (screen === "Reports" ? 8 : 20))}
+          >
+            Next
+          </button>
+        </>
+      )}
+      {screen === "Reports" && (
+        <>
+          <input
+            placeholder="Search reports, sources or notes"
+            maxLength={120}
+            value={search}
+            onChange={(e) => {
+              find(e.target.value);
+              page(0);
+            }}
+          />
+          <Reports items={data?.findings ?? []} run={run} useText={useText} />
+        </>
       )}
       {screen === "Schedules" && (
         <>
@@ -152,6 +272,7 @@ export function Workspace({ screen }: { screen: string }) {
               <b>
                 {x.topic} · {x.goal}
               </b>{" "}
+              {x.paused ? "Paused" : x.next <= Date.now() ? "Due" : "Next"} ·{" "}
               {stamp(x.next)} · every {x.days} day(s)<p>{x.url}</p>
               <button onClick={() => revise(x)}>Edit</button>
               <button onClick={() => run({ kind: "pause", id: x.id })}>
@@ -228,6 +349,19 @@ export function Workspace({ screen }: { screen: string }) {
       {screen === "Agents" && (
         <section>
           <h2>Run an agent</h2>
+          {agent === "Computer Assistance" && (
+            <label>
+              Local crop after full display capture
+              <select
+                value={region}
+                onChange={(e) => selectRegion(e.target.value as Region)}
+              >
+                {regions.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <select
             value={agent}
             onChange={(e) => choose(e.target.value as typeof agent)}
@@ -259,6 +393,16 @@ export function Workspace({ screen }: { screen: string }) {
             />
             Request AI analysis with separate approval
           </label>
+          {plans[agent].startsWith("Read URL") && (
+            <label>
+              <input
+                type="checkbox"
+                checked={saveReport}
+                onChange={(e) => save(e.target.checked)}
+              />
+              Save source to Reports
+            </label>
+          )}
           <p>
             {plans[agent]}
             {ai ? " → analyze" : ""}
@@ -266,7 +410,9 @@ export function Workspace({ screen }: { screen: string }) {
           <small>Up to 3 steps · 2 minutes · goals saved locally</small>
           <button
             className="accent"
-            onClick={() => run({ kind: "agent", agent, goal, url, ai })}
+            onClick={() =>
+              run({ kind: "agent", agent, goal, url, ai, region, saveReport })
+            }
           >
             Run plan
           </button>
@@ -361,7 +507,9 @@ export function Workspace({ screen }: { screen: string }) {
           </section>
         </>
       )}
-      {screen === "Google" && <GooglePanel run={run} status={data?.google} />}
+      {screen === "Google" && (
+        <GooglePanel key={data?.google} run={run} status={data?.google} />
+      )}
       {screen === "Tasks" && (
         <>
           <section>

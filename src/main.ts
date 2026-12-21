@@ -1,3 +1,4 @@
+import { portable } from "./backup";
 import { capture } from "./capture";
 import { extract } from "./research";
 
@@ -204,6 +205,26 @@ async function start() {
     );
   };
   workspace.service = core;
+  workspace.portable = async (mode, allow, signal) => {
+    check(!smoke, "Unavailable");
+    const filters = [{ name: "Atlas backup", extensions: ["atlas"] }];
+    const path =
+      mode === "backup"
+        ? (
+            await dialog.showSaveDialog(win, {
+              filters,
+              defaultPath: "backup.atlas",
+            })
+          ).filePath
+        : (
+            await dialog.showOpenDialog(win, {
+              filters,
+              properties: ["openFile"],
+            })
+          ).filePaths[0];
+    check(path, "Cancelled");
+    return portable(store, path, mode, allow, signal);
+  };
   workspace.files = async (input, signal) => {
     check(!smoke, "Unavailable");
     if (input !== null) {
@@ -231,13 +252,21 @@ async function start() {
     return extract(kind, await selectedFile(file, 5242880, signal), signal);
   };
   if (!smoke)
-    workspace.capture = (allow, signal) => capture(win, allow, signal);
+    workspace.capture = (allow, signal, region) =>
+      capture(win, allow, signal, region);
   const notify = (body: string) => {
     if (Notification.isSupported())
       new Notification({ title: "Atlas reminder", body }).show();
   };
   const tick = () => {
-    if (shuttingDown || win.isDestroyed() || wc.isDestroyed()) return;
+    if (
+      shuttingDown ||
+      win.isDestroyed() ||
+      wc.isDestroyed() ||
+      workspace.active ||
+      authorizing ||
+      core.active
+    ) return;
     try {
       if (Notification.isSupported())
         for (const t of workspace.reminders(Date.now(), false)) {
@@ -262,6 +291,7 @@ async function start() {
     }
   };
   wc.on("render-process-gone", () => {
+    shutdown();
     pendingApproval?.abort();
     workspace.active?.abort();
     core.active?.abort();
@@ -307,10 +337,8 @@ async function start() {
       check(parsed.success, "Invalid input. Check length and required fields.");
       const a = parsed.data;
       check(!shuttingDown, "Shutting down");
-      if (
-        a.op === "stop" ||
-        (a.op === "work" && a.action.kind === "halt")
-      ) {
+      if (a.op === "stop" || (a.op === "work" && a.action.kind === "halt")) {
+        shutdown();
         pendingApproval?.abort();
         grant = 0;
       }
@@ -328,6 +356,30 @@ async function start() {
           (a.op === "work" && a.action.kind === "halt"),
         "A confirmation is open",
       );
+      if (["delete", "forget", "eraseKey"].includes(a.op)) {
+        authorizing = true;
+        const ctl = (pendingApproval = new AbortController());
+        try {
+          check(!smoke, "Denied");
+          const detail =
+            "id" in a
+              ? "Record #" + a.id
+              : store.config.provider + " " + store.config.url;
+          const answer = await dialog.showMessageBox(win, {
+            message: "Confirm permanent removal · " + a.op,
+            detail,
+            signal: ctl.signal,
+            buttons: ["Cancel", "Delete"],
+            cancelId: 0,
+            defaultId: 0,
+          });
+          ctl.signal.throwIfAborted();
+          check(answer.response === 1, "Cancelled");
+        } finally {
+          pendingApproval = undefined;
+          authorizing = false;
+        }
+      }
       if (a.op === "send" && !smoke) {
         const c = store.config;
         policy(c);
@@ -343,7 +395,11 @@ async function start() {
             message:
               "Send to " + c.provider + " / " + c.model + " " + c.url + "?",
             detail:
-              "Includes your prompt, recent chat, language and instructions" +
+              "Chat #" +
+              a.id +
+              " · " +
+              JSON.stringify(a.text) +
+              "\nIncludes your prompt, recent chat, language and instructions" +
               (store.prefs.personalize
                 ? ", profile and matching memories"
                 : "") +

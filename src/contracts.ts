@@ -79,4 +79,4 @@ export function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Notice(message);
 }
 export const secret =
-  /(?:sk-|gsk_|AIza|ghp_|github_pat_|Bearer\s+)[\w-]{10,}|(?:password|api[_ -]?key|secret|token)\s*[:=]\s*\S+|(?:client_secret|access_token|refresh_token|private_key)["\x27]?\s*[:=]|-----BEGIN .*PRIVATE KEY/i;
+  /(?:sk-|gsk_|AIza|ghp_|github_pat_|Bearer\s+)[\w-]{10,}|(?:password|api[_ -]?key|secret|token)\s*[:=]\s*\S+|(?:client_secret|access_token|refresh_token|private_key)["\x27]?\s*[:=]|(?:password|api[_ -]?key|secret|token)["\x27]\s*[:=]\s*["\x27]\S+|-----BEGIN .*PRIVATE KEY/i;

@@ -693,7 +693,9 @@ test("Google refresh failures preserve access unless grant is invalid", async ()
       if (mode === "cancel") ctl.abort();
 
       return Response.json({
-        scope,
+        scope: mode === "scope-changed"
+          ? "https://www.googleapis.com/auth/calendar.readonly"
+          : scope,
         access_token:
           mode === "cancel"
             ? "synthetic-cancelled-access"
@@ -732,6 +734,18 @@ test("Google refresh failures preserve access unless grant is invalid", async ()
       s.rows("SELECT v FROM keys WHERE k='google'"),
       before,
     );
+
+    mode = "scope-changed";
+    await assert.rejects(
+      g.call(request, new AbortController().signal),
+      /Google permissions changed/,
+    );
+    assert.deepEqual(
+      s.rows("SELECT v FROM keys WHERE k='google'"),
+      before,
+    );
+    assert.deepEqual(s.get("googlePermissions", []), ["mail"]);
+    assert.equal(apiCalls, 0);
 
     mode = "cancel";
     await assert.rejects(g.call(request, ctl.signal));

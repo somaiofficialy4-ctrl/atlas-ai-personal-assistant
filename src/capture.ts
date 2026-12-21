@@ -1,3 +1,4 @@
+import { crop, type Region } from "./region";
 import { desktopCapturer, screen, BrowserWindow } from "electron";
 import type { Allow } from "./agents";
 import { check } from "./contracts";
@@ -5,6 +6,7 @@ export async function capture(
   win: BrowserWindow,
   allow: Allow,
   signal: AbortSignal,
+  region: Region = "Display",
 ) {
   const displays = screen.getAllDisplays();
   check(
@@ -13,7 +15,7 @@ export async function capture(
   );
   const d = displays[0];
   await allow(
-    "Capture this display once for local review?",
+    "Capture display once and review " + region + " locally?",
     JSON.stringify({ display: d.id, bounds: d.bounds }) +
       " · hide private information first. Only brightness statistics can be sent for separate AI review.",
   );
@@ -33,7 +35,8 @@ export async function capture(
       !sources[0].thumbnail.isEmpty(),
     "No matching display",
   );
-  const image = sources[0].thumbnail;
+  const original = sources[0].thumbnail;
+  const image = original.crop(crop(original.getSize(), region));
   const pixels = image.toBitmap();
   let sum = 0,
     sum2 = 0;
@@ -51,7 +54,9 @@ export async function capture(
     Math.round(mean * 100) +
     "% · RMS contrast " +
     Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(3) +
-    " (whole image, no OCR)";
+    " (" +
+    region +
+    ", no OCR)";
   const preview = new BrowserWindow({
     parent: win,
     modal: true,
@@ -65,6 +70,15 @@ export async function capture(
       devTools: false,
     },
   });
+  preview.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  preview.webContents.on("will-navigate", (e) => e.preventDefault());
+  let cancelled = false;
+  preview.webContents.on("before-input-event", (_, input) => {
+    if (input.key === "Escape") {
+      cancelled = true;
+      preview.destroy();
+    }
+  });
   const close = () => {
     if (!preview.isDestroyed()) preview.destroy();
   };
@@ -74,7 +88,7 @@ export async function capture(
     await preview.loadURL(
       "data:text/html;charset=utf-8," +
         encodeURIComponent(
-          `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:"><title>Local screenshot · close to continue</title><p>${result}</p><img width="940" src="${image.toDataURL()}">`,
+          `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:"><title>Local screenshot · Escape cancels, close to continue</title><p>${result}</p><p>Escape cancels. Close to continue.</p><img src="${image.toDataURL()}">`,
         ),
     );
     if (!preview.isDestroyed())
@@ -82,6 +96,7 @@ export async function capture(
         preview.once("closed", () => resolve()),
       );
     signal.throwIfAborted();
+    check(!cancelled, "Screen review cancelled");
     return result;
   } finally {
     signal.removeEventListener("abort", close);

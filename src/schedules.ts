@@ -88,7 +88,8 @@ export async function due(
       if (a.topic === "Mail") {
         check(w.google, "Connect Google");
         await allow(
-          "Scheduled Gmail search · save matching IDs locally?",
+          "Scheduled Gmail search · save matching IDs locally? " +
+            w.google.status(),
           JSON.stringify(a),
         );
         return w.google.call({ operation: "mail", query: a.goal }, signal);

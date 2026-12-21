@@ -7,6 +7,7 @@ import { transaction, Store } from "./store";
 import { check, Notice, secret } from "./contracts";
 import type { Action } from "./actions";
 export const scopes = {
+  identity: "userinfo.email",
   mail: "gmail.readonly",
   send: "gmail.send",
   calendar: "calendar.events.readonly",
@@ -23,6 +24,7 @@ const token = z.object({
   scope: z.string().optional(),
 });
 const stored = credentials.extend({
+  identity: z.email().optional(),
   access: z.string(),
   refresh: z.string(),
   expires: z.number(),
@@ -41,6 +43,7 @@ export async function authorize(
   const state = random(),
     code_verifier = random();
   const server = createServer();
+  let stopAuthorization: (() => void) | undefined;
   server.listen(0, "127.0.0.1");
   try {
     await once(server, "listening", { signal });
@@ -58,15 +61,19 @@ export async function authorize(
         .digest("base64url"),
       code_challenge_method: "S256",
       access_type: "offline",
-      prompt: "consent",
+      prompt: "select_account consent",
       response_type: "code",
     });
     const code = await new Promise<string>((resolve, reject) => {
-      signal.addEventListener(
-        "abort",
-        () => reject(new Notice("Authorization expired")),
-        { once: true },
-      );
+      stopAuthorization = () =>
+        reject(new Notice("Authorization expired"));
+      signal.addEventListener("abort", stopAuthorization, {
+        once: true,
+      });
+      if (signal.aborted) {
+        stopAuthorization();
+        return;
+      }
       server.on("request", (req, res) => {
         const u = new URL(
           "http://localhost" +
@@ -98,6 +105,8 @@ export async function authorize(
       grant_type: "authorization_code",
     };
   } finally {
+    if (stopAuthorization)
+      signal.removeEventListener("abort", stopAuthorization);
     server.close();
     server.closeAllConnections();
   }
@@ -168,6 +177,7 @@ export class Google {
   ) {}
   disconnect() {
     transaction(this.s.db, () => {
+      this.s.run("UPDATE schedules SET paused=1 WHERE topic='Mail'");
       this.s.run("DELETE FROM keys WHERE k='google'");
       this.s.run("DELETE FROM settings WHERE k='googlePermissions'");
     });
@@ -178,7 +188,9 @@ export class Google {
     try {
       return this.vault.available()
         ? "Saved locally · " +
-            this.s.get<string[]>("googlePermissions", []).join(", ")
+            this.s.get<string[]>("googlePermissions", []).join(", ") +
+            " · " +
+            (this.account().identity ?? "identity unverified")
         : "Locked";
     } catch {
       return "Locked";
@@ -250,17 +262,47 @@ export class Google {
         requested.every((x) => t.scope?.split(" ").includes(x)),
       "Missing permissions or refresh token",
     );
+    let identity: string | undefined;
+    if (permissions.includes("identity")) {
+      const response = await this.request(
+        "https://www.googleapis.com/oauth2/v2/userinfo",
+        {
+          headers: { Authorization: "Bearer " + t.access_token },
+          signal,
+          redirect: "error",
+        },
+      );
+      check(response.ok, "Identity lookup failed");
+      identity = z
+        .object({ email: z.email().max(254), verified_email: z.literal(true) })
+        .parse(JSON.parse(await bounded(response, signal, 16384))).email;
+      signal.throwIfAborted();
+    }
     const refresh = t.refresh_token;
     transaction(this.s.db, () => {
+      this.s.run("UPDATE schedules SET paused=1 WHERE topic='Mail'");
       this.s.set("googlePermissions", permissions);
       this.save({
         ...client,
+        identity,
         permissions,
         access: t.access_token,
         refresh,
         expires: Date.now() + 1000 * t.expires_in,
       });
     });
+  }
+  async revoke(signal: AbortSignal) {
+    const { refresh } = this.account();
+    const r = await this.request("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      body: new URLSearchParams({ token: refresh }),
+      redirect: "error",
+      signal,
+    });
+    await r.body?.cancel();
+    check(r.ok, "Revocation not confirmed. Review Google account access.");
+    this.disconnect();
   }
   async call(
     a: Extract<Action, { kind: "google" }>["request"],
@@ -286,6 +328,17 @@ export class Google {
         signal,
       );
       signal.throwIfAborted();
+      if (t.scope !== undefined) {
+        const granted = new Set(t.scope.split(/\s+/));
+        check(
+          account.permissions.every((permission) =>
+            granted.has(
+              "https://www.googleapis.com/auth/" + scopes[permission],
+            ),
+          ),
+          "Google permissions changed. Reconnect with required access",
+        );
+      }
       account.access = t.access_token;
       account.expires = Date.now() + t.expires_in * 1000;
       account.refresh = t.refresh_token ?? account.refresh;

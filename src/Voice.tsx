@@ -21,6 +21,7 @@ export function Voice({
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
+  const expiry = useRef<number | undefined>(undefined);
   const generation = useRef(0),
     released = useRef(true);
   const recorder = useRef<MediaRecorder | null>(null),
@@ -28,6 +29,7 @@ export function Voice({
     live = useRef(true);
   useEffect(
     () => () => {
+      window.clearTimeout(expiry.current);
       live.current = false;
       generation.current++;
       recorder.current?.stream.getTracks().forEach((t) => t.stop());
@@ -35,20 +37,37 @@ export function Voice({
     [],
   );
   useEffect(() => () => URL.revokeObjectURL(audio), [audio]);
+  useEffect(() => {
+    const cancel = () => {
+      window.clearTimeout(expiry.current);
+      generation.current++;
+      released.current = true;
+      recorder.current?.stream.getTracks().forEach((t) => t.stop());
+      recorder.current = null;
+      player.current?.pause();
+      setAudio("");
+      setPcm(undefined);
+      setReady(false);
+      setRecording(false);
+      setOpening(false);
+    };
+    window.addEventListener("atlas-stop", cancel);
+    return () => window.removeEventListener("atlas-stop", cancel);
+  }, []);
   async function prepare() {
     if (opening || ready) return;
-    generation.current++;
+    const token = ++generation.current;
     recorder.current = null;
     setOpening(true);
     setPcm(undefined);
     setAudio("");
     setError("");
     try {
-      if (!(await permission())) return;
+      if (!(await permission()) || generation.current !== token) return;
       let stream: MediaStream | undefined;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!live.current) {
+        if (!live.current || token !== generation.current) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
@@ -83,7 +102,8 @@ export function Voice({
         r.stream.getAudioTracks().forEach((t) => (t.enabled = false));
         released.current = false;
         setReady(true);
-        setTimeout(() => {
+        window.clearTimeout(expiry.current);
+        expiry.current = window.setTimeout(() => {
           if (recorder.current === r) {
             released.current = true;
             if (r.state === "recording") r.stop();
@@ -98,7 +118,7 @@ export function Voice({
         setError("Microphone unavailable or denied.");
       }
     } finally {
-      setOpening(false);
+      if (token === generation.current) setOpening(false);
     }
   }
   async function permission() {
@@ -237,7 +257,14 @@ export function Voice({
           onChange={(e) => setText(e.target.value)}
         />
         <button
-          disabled={!text.trim() || !v.synthesis || text.length > 1500}
+          disabled={
+            opening ||
+            ready ||
+            recording ||
+            !text.trim() ||
+            !v.synthesis ||
+            text.length > 1500
+          }
           onClick={async () => {
             const token = ++generation.current;
             const wav = await call({ op: "speak", text });
@@ -272,7 +299,16 @@ export function Voice({
             <button
               onClick={() => {
                 generation.current++;
+                window.clearTimeout(expiry.current);
+                released.current = true;
+                recorder.current?.stream.getTracks().forEach(
+                  (t) => t.stop(),
+                );
                 recorder.current = null;
+                player.current?.pause();
+                setReady(false);
+                setRecording(false);
+                setOpening(false);
                 setAudio("");
                 setPcm(undefined);
               }}

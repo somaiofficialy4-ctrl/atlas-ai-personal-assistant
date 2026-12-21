@@ -27,17 +27,21 @@ export function GooglePanel({ run, status }: { run: Run; status?: string }) {
             "Send mail",
             "Read calendar",
             "Manage events (includes read)",
+            "Verify and show account email",
           ].map((label, i) => (
             <label key={i}>
               <input
                 type="checkbox"
                 name="access"
-                value={["mail", "send", "calendar", "events"][i]}
+                value={["mail", "send", "calendar", "events", "identity"][i]}
               />
               {label}
             </label>
           ))}
-          <button>Connect</button>
+          <button>Connect or switch account</button>
+          <button type="button" onClick={() => run({ kind: "revoke" })}>
+            Revoke remotely
+          </button>
           <button type="button" onClick={() => run({ kind: "disconnect" })}>
             Disconnect
           </button>
@@ -45,6 +49,10 @@ export function GooglePanel({ run, status }: { run: Run; status?: string }) {
       </section>
       <section>
         <h2>Gmail</h2>
+        <p>
+          Search up to five message IDs. Use a query such as is:unread. Paste an
+          ID below to read the message.
+        </p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -96,6 +104,10 @@ export function GooglePanel({ run, status }: { run: Run; status?: string }) {
       </section>
       <section>
         <h2>Primary calendar</h2>
+        <p>
+          Enter local times. Leave the event ID blank to create, or paste an
+          upcoming event ID to update or delete.
+        </p>
         <button onClick={() => request({ operation: "calendar" })}>
           Upcoming events
         </button>

@@ -9,6 +9,8 @@
     "test": "node --import tsx --test --test-isolation=none tests/*.test.ts",
     "build": "node build.mjs",
     "start": "electron .",
+    "measure": "node --import tsx scripts/measure.mts",
+    "deb": "npm run build && python3 -I scripts/package.py",
     "smoke": "npm run build && xvfb-run -a electron . --assistant-smoke"
   },
   "dependencies": {

@@ -33,10 +33,13 @@ if((await window.assistant.call({op:"work",action:{kind:"tick",now:1}})).ok)retu
 if(!(await work({kind:"agent",agent:"Productivity",goal:"check deadlines",url:"",ai:false})).includes("Smoke task"))return false
 await work({kind:"schedule",id:null,next:1,days:7,topic:"Report",goal:"Weekly",url:""})
 if((await work({kind:"list",search:"",offset:0})).schedules.length!==1)return false
-for(const name of ['Chat','History','Memory','Voice','Profile','Settings','API Usage','System Health',"Tasks","Google","Agents","Library","Tools","Schedules",'Dashboard']){
+for(const name of ['Chat','History','Memory','Voice','Profile','Settings','API Usage','System Health',"Tasks","Google","Agents","Library","Tools","Schedules","Reports","Backup",'Dashboard']){
 const b=[...document.querySelectorAll('aside button')].find(n=>n.innerText===name)
 b.click();await wait()
 if(document.querySelector('header h1')?.innerText!==name)throw Error(name)
+if(name==="Reports"&&!document.body.innerText.includes("Collect sources"))return false
+if(name==="Backup"&&(await window.assistant.call({op:"work",action:{kind:"restore"}})).ok)return false
+if(name==="Voice")document.querySelector('header button').click()
 if(name==="Tasks"&&!document.body.innerText.includes("Smoke task"))return false
 }
 document.querySelector('.wide').click();await wait()

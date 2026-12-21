@@ -80,20 +80,23 @@ export async function retrieve(
   resolveHost: (name: string) => Promise<{ address: string }[]> = (name) =>
     lookup(name, { family: 4, all: true }),
   request: typeof get = get,
+  contact = "",
 ) {
+  const json = !!contact;
   parent.throwIfAborted();
   const u = publicURL(raw),
     signal = AbortSignal.any([parent, AbortSignal.timeout(15000)]);
+  let stopDNS: (() => void) | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    stopDNS = () => reject(new Notice("DNS lookup stopped"));
+    signal.addEventListener("abort", stopDNS, { once: true });
+  });
   const ips = await Promise.race([
-    resolveHost(u.hostname + "."),
-    new Promise<never>((_, reject) =>
-      signal.addEventListener(
-        "abort",
-        () => reject(new Notice("DNS lookup stopped")),
-        { once: true },
-      ),
-    ),
-  ]);
+    Promise.resolve().then(() => resolveHost(u.hostname + ".")),
+    stopped,
+  ]).finally(() => {
+    if (stopDNS) signal.removeEventListener("abort", stopDNS);
+  });
   signal.throwIfAborted();
   check(
     ips.length && ips.every((i) => publicIP(i.address)),
@@ -109,25 +112,27 @@ export async function retrieve(
         lookup: (_h, _o, cb) => cb(null, ips[0].address, 4),
         signal,
         headers: {
-          Accept: "text/html,text/plain",
+          Accept: json ? "application/json" : "text/html,text/plain",
+          "User-Agent":
+            "AtlasPersonalAssistant/0.1" + (json ? " (" + contact + ")" : ""),
           "Accept-Encoding": "identity",
         },
       },
       (res) => {
         if (
           res.statusCode !== 200 ||
-          !/^text\/(html|plain)(;|$)/i.test(
-            res.headers["content-type"] ?? "",
-          ) ||
+          !(
+            json ? /^application\/json(;|$)/i : /^text\/(html|plain)(;|$)/i
+          ).test(res.headers["content-type"] ?? "") ||
           res.headers["content-encoding"]
         ) {
           res.destroy();
           reject(new Notice("Redirect or unsupported page blocked"));
           return;
         }
-        kind = /^text\/plain(;|$)/i.test(
-          res.headers["content-type"] ?? "",
-        ) ? "txt" : "html";
+        kind = /^text\/plain(;|$)/i.test(res.headers["content-type"] ?? "")
+          ? "txt"
+          : "html";
         const parts: Buffer[] = [];
         let size = 0;
         res.on("data", (b: Buffer) => {
@@ -143,7 +148,7 @@ export async function retrieve(
   return {
     url: u.href,
     at: new Date().toISOString(),
-    text: await extract(kind, body, signal),
+    text: json ? body.toString() : await extract(kind, body, signal),
   };
 }
 export { excerpts } from "./excerpts";

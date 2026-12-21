@@ -12,6 +12,8 @@ const screens = [
   "Dashboard",
   "Tasks",
   "Google",
+  "Reports",
+  "Backup",
   "Library",
   "Agents",
   "Tools",
@@ -36,6 +38,7 @@ const initial: Query = {
 const date = (n: number) => new Date(n).toLocaleString();
 import { Diagnostics } from "./Diagnostics";
 function App() {
+  const [copy, transfer] = useState("");
   const [screen, show] = useState("Dashboard"),
     [s, set] = useState<State>(),
     [q, query] = useState(initial),
@@ -93,6 +96,7 @@ function App() {
     if (r.ok) return r.value;
   }
   function go(name: string, id = q.id) {
+    if (name !== "Library") transfer("");
     show(name);
     warn("");
     filter("");
@@ -203,6 +207,7 @@ function App() {
           <h1>{screen}</h1>
           <button
             onClick={() => {
+              window.dispatchEvent(new Event("atlas-stop"));
               void window.assistant.call({
                 op: "work",
                 action: { kind: "halt" },
@@ -220,11 +225,27 @@ function App() {
         {[
           "Tasks",
           "Google",
+          "Reports",
+          "Backup",
           "Library",
           "Agents",
           "Tools",
           "Schedules",
-        ].includes(screen) && <Workspace key={screen} screen={screen} />}
+        ].includes(screen) && (
+          <Workspace
+            key={screen}
+            screen={screen}
+            initial={copy}
+            useText={(text) => {
+              transfer(text);
+              go("Library");
+            }}
+            draftChat={(text) => {
+              write(text.slice(0, 4000));
+              go("Chat", null);
+            }}
+          />
+        )}
         {screen === "Dashboard" && (
           <>
             <section className="hero">

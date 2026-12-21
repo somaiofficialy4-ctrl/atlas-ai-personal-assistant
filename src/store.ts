@@ -17,6 +17,7 @@ CREATE TABLE completions(id INTEGER PRIMARY KEY,task INTEGER REFERENCES tasks ON
   `CREATE TABLE runs(id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT,goal TEXT,started INTEGER,status TEXT,progress TEXT,result TEXT DEFAULT '',schedule INTEGER);`,
   `CREATE TABLE schedules(id INTEGER PRIMARY KEY AUTOINCREMENT,topic TEXT,goal TEXT,url TEXT,days INTEGER,next INTEGER,paused INTEGER DEFAULT 0);CREATE INDEX pending ON schedules(paused,next);`,
   `CREATE TABLE projects(name TEXT PRIMARY KEY NOT NULL);INSERT INTO projects SELECT DISTINCT project FROM tasks WHERE project<>'';CREATE INDEX task_projects ON tasks(project,done);`,
+  `CREATE TABLE findings(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,notes TEXT NOT NULL,sources TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL);CREATE INDEX findings_recent ON findings(updated DESC);CREATE INDEX history_updated ON chats(archived,updated DESC,id DESC);CREATE INDEX memories_recent ON memories(updated DESC);CREATE INDEX deadlines ON tasks(done,due);CREATE INDEX completed_at ON completions(done,at);`,
 ];
 export function transaction<T>(db: DatabaseSync, f: () => T) {
   db.exec("BEGIN IMMEDIATE");
@@ -61,7 +62,7 @@ export class Store {
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec(
-      "PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA busy_timeout=2000",
+      "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA busy_timeout=2000",
     );
     migrate(this.db);
     transaction(this.db, () => {
